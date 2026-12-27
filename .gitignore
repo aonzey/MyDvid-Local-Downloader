@@ -26,3 +26,6 @@ Thumbs.db
 *.log
 .vscode/
 .idea/
+
+# Local WorkBuddy project data & memory
+.workbuddy/

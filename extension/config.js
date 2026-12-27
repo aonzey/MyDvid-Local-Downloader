@@ -8,9 +8,11 @@
  *     Excludes youtube.com and youtu.be from stream capture and disables the
  *     Page Extractor download button on YouTube tabs with a clear policy notice.
  */
+import { t } from "./i18n.js";
+
 export const IS_CWS_BUILD = false;
 
-export const CWS_YOUTUBE_POLICY_NOTICE = "YouTube downloads are disabled in the Store Edition";
+export const CWS_YOUTUBE_POLICY_NOTICE = t("YouTube downloads are disabled in the Store Edition");
 
 /**
  * Checks whether a URL belongs to YouTube (youtube.com, *.youtube.com, youtu.be,
