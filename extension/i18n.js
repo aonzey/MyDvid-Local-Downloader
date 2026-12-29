@@ -1,10 +1,12 @@
 /**
  * MyDvid Local Downloader — Localization Module (i18n.js)
  *
- * Automatically localizes the extension UI into Simplified Chinese when the
- * browser/system UI language is Chinese (zh-CN, zh-TW, zh-HK, zh, ...).
- * In any non-Chinese locale, every string is returned verbatim in English so
- * the original behavior is 100% preserved.
+ * Localizes the extension UI into English, Simplified Chinese, or Traditional
+ * Chinese. In "auto" mode, follows the browser/system UI language:
+ *   - zh-TW / zh-HK / zh-MO / zh-Hant -> Traditional Chinese
+ *   - other zh-* (zh-CN, zh-SG, ...)  -> Simplified Chinese
+ *   - any non-Chinese locale          -> English (verbatim, original behavior)
+ * The Settings language selector can override this with a persisted preference.
  *
  * Detection order:
  *   1. chrome.i18n.getUILanguage()  — follows the browser/system UI language
@@ -12,7 +14,7 @@
  *
  * Usage:
  *   import { t, applyI18n, isChineseLocale } from "./i18n.js";
- *   t("Download Complete")                       -> "下载完成"
+ *   t("Download Complete")                       -> "下载完成" / "下載完成"
  *   t("Total max connections: {total} (safe <= 16)", { total: 8 })
  *   applyI18n(document)  // translates static popup.html text, title, aria-label, data-tooltip
  */
@@ -320,19 +322,282 @@ const ZH_ERROR_PREFIXES = Object.freeze([
   [/^Unknown error:\s*/i, "未知错误："]
 ]);
 
-let cachedIsChinese = null;
+const ZH_TW_DICT = Object.freeze({
+  // Traditional Chinese (Taiwan) — generated from ZH_DICT with locale-aligned terminology
+  "Checking local Native Host...": "正在檢測本地原生宿主...",
+  "Open Downloads Folder": "開啟下載資料夾",
+  "Settings": "設定",
+  "Clear captured streams for this tab": "清除此標籤頁捕獲的流",
+  "Clear": "清除",
+  "Close Settings": "關閉設定",
+  "Download Folder": "下載資料夾",
+  "Browse...": "瀏覽...",
+  "Reset all settings to defaults": "將所有設定恢復為預設值",
+  "Reset": "重置",
+  "Auto-Open Folder on Finish": "完成後自動開啟資料夾",
+  "About Auto-Open Folder on Finish": "關於「完成後自動開啟資料夾」",
+  "Automatically opens Windows Explorer and highlights the finished file when a download completes.": "下載完成時自動開啟 Windows 資源管理器並高亮顯示已下載的檔案。",
+  "Open folder & highlight file": "開啟資料夾並高亮檔案",
+  "Reveal and highlight the finished file in Windows Explorer": "在 Windows 資源管理器中顯示並高亮已完成的檔案",
+  "Default Quality": "預設畫質",
+  "Auto-Best": "自動最佳",
+  "Audio Only (M4A/MP3)": "僅音訊（M4A/MP3）",
+  "Download Threads": "下載執行緒數",
+  "About Download Threads": "關於「下載執行緒數」",
+  "Parallel connections per video (yt-dlp -N). Higher speeds up single downloads, but high values with multiple active videos can trigger HTTP 429 limits.": "每個影片的並行連線數（yt-dlp -N）。數值越大，單個下載越快；但同時下載多個影片時，過高的數值可能觸發 HTTP 429 限流。",
+  "Total max connections: {total} (safe <= 16)": "最大總連線數：{total}（安全範圍 ≤ 16）",
+  "Total max connections: 8 (safe <= 16)": "最大總連線數：8（安全範圍 ≤ 16）",
+  "Download Queue Mode": "下載佇列模式",
+  "About Download Queue Mode": "關於「下載佇列模式」",
+  "Limits how many videos download at once to prevent websites from blocking your IP (HTTP 429), and auto-tunes Download Threads.": "限制同時下載的影片數量，避免網站封禁您的 IP（HTTP 429），並自動調整「下載執行緒數」。",
+  "Limit parallel downloads & auto-tune threads": "限制並行下載數並自動調整執行緒",
+  "Queue excess downloads and auto-tune Download Threads": "將超出的下載排隊並自動調整下載執行緒數",
+  "Max Concurrent Downloads": "最大同時下載數",
+  "About Max Concurrent Downloads": "關於「最大同時下載數」",
+  "Sets parallel downloads (1–5) and automatically adjusts Download Threads to keep total connections within a safe limit (<= 16).": "設定並行下載數（1–5），並自動調整「下載執行緒數」以將總連線數控制在安全範圍內（≤ 16）。",
+  "1 at a time": "每次 1 個",
+  "2 parallel": "2 個並行",
+  "3 parallel": "3 個並行",
+  "4 parallel": "4 個並行",
+  "5 parallel": "5 個並行",
+  "Auto-tuned target: {rec} threads/video (max {maxConn} connections)": "自動調整目標：每個影片 {rec} 執行緒（最多 {maxConn} 個連線）",
+  "Auto-tuned target: 8 threads/video (max 16 connections)": "自動調整目標：每個影片 8 執行緒（最多 16 個連線）",
+  "Recommended: {rec} threads/video · Using manual override ({actual}T)": "推薦：每個影片 {rec} 執行緒 · 當前為手動設定（{actual}T）",
+  "Include Browser Session Cookies": "包含瀏覽器會話 Cookie",
+  "About Include Browser Session Cookies": "關於「包含瀏覽器會話 Cookie」",
+  "Sends your active browser cookies to yt-dlp so private, age-restricted, or member-only videos can be downloaded.": "將當前瀏覽器的 Cookie 傳送給 yt-dlp，以便下載私密、年齡限制或會員專屬影片。",
+  "Ephemeral local cookiejar for protected videos": "為受保護影片使用臨時本地 Cookie 檔案",
+  "Send domain-scoped browser cookies to yt-dlp": "向 yt-dlp 傳送按域名範圍劃分的瀏覽器 Cookie",
+  "ENGINE & TOOLS": "引擎與工具",
+  "EXTENSION UPDATE": "擴充功能更新",
+  "Checking...": "檢測中...",
+  "Not detected": "未檢測到",
+  "Binary not found in PATH or config": "在 PATH 或配置中未找到可執行檔案",
+  "Check & Update Tools": "檢查並更新工具",
+  "Could not check tool versions.": "無法檢查工具版本。",
+  "Tool check failed: {msg}": "工具檢測失敗：{msg}",
+  "Checking & Updating...": "正在檢查並更新...",
+  "Checking for yt-dlp, FFmpeg & Deno updates...": "正在檢查 yt-dlp、FFmpeg 和 Deno 的更新...",
+  "All tools are up to date": "所有工具均為最新版本",
+  "Tool update failed.": "工具更新失敗。",
+  "Update error: {msg}": "更新出錯：{msg}",
+  "Ready to check": "準備檢查",
+  "Check for Updates": "檢查更新",
+  "Installed version v{ver}": "已安裝版本 v{ver}",
+  "Install Update": "安裝更新",
+  "Update available: v{ver}": "發現新版本：v{ver}",
+  "Up to date (v{ver})": "已是最新版本（v{ver}）",
+  "Check failed: {msg}": "檢查失敗：{msg}",
+  "Installing...": "正在安裝...",
+  "Downloading & installing update...": "正在下載並安裝更新...",
+  "Update installed! Reloading...": "更新已安裝！正在重新載入...",
+  "Reloading...": "正在重新載入...",
+  "Install failed: {msg}": "安裝失敗：{msg}",
+  "Install error: {msg}": "安裝出錯：{msg}",
+  "Unknown error": "未知錯誤",
+  "Latest release missing tag_name.": "最新發行版缺少 tag_name。",
+  "GitHub API HTTP {status}": "GitHub API 返回 HTTP {status}",
+  "GitHub API unreachable": "無法訪問 GitHub API",
+  "fallback HTTP {status}": "回退請求 HTTP {status}",
+  "Fallback HTTP {status}": "回退請求 HTTP {status}",
+  "Remote manifest.json missing version.": "遠端 manifest.json 缺少版本號。",
+  "Quality": "畫質",
+  "Auto-Best (Up to 4K MP4)": "自動最佳（最高 4K MP4）",
+  "Auto-Best ({tag} Max)": "自動最佳（最高 {tag}）",
+  "{h}p 4K (MP4)": "{h}p 4K（MP4）",
+  "{h}p QHD (MP4)": "{h}p QHD（MP4）",
+  "1080p HD (MP4)": "1080p 高畫質（MP4）",
+  "720p HD (MP4)": "720p 高畫質（MP4）",
+  "720p Compact (MP4)": "720p 緊湊（MP4）",
+  "{h}p (MP4)": "{h}p（MP4）",
+  "Syncing available qualities...": "正在同步可用畫質...",
+  "Sync exact available site resolutions via yt-dlp": "透過 yt-dlp 同步站點實際可用的解析度",
+  "SETUP REQUIRED": "需要設定",
+  "Companion App Required": "需要安裝配套程式",
+  "MyDvid runs 100% locally on your PC and needs the lightweight Windows companion host.": "MyDvid 100% 在本機執行，需要安裝輕量的 Windows 配套宿主程式。",
+  "Download & extract the MyDvid Companion package.": "下載並解壓 MyDvid 配套程式包。",
+  "Double-click setup.bat to install dependencies (yt-dlp, FFmpeg, Python) and register the host.": "雙擊 setup.bat 安裝依賴（yt-dlp、FFmpeg、Python）並註冊宿主程式。",
+  "Click Retry Connection below.": "點選下方「重試連線」。",
+  "Download Companion App": "下載配套程式",
+  "Retry Connection": "重試連線",
+  "QUEUE · {running}/{maxConc} Active · {paused} Paused · {waiting} Waiting": "佇列 · {running}/{maxConc} 進行中 · {paused} 已暫停 · {waiting} 等待中",
+  "QUEUE · {running}/{maxConc} Active · {waiting} Waiting": "佇列 · {running}/{maxConc} 進行中 · {waiting} 等待中",
+  "QUEUE · 0/2 Active · 0 Waiting": "佇列 · 0/2 進行中 · 0 等待中",
+  "Max concurrent downloads": "最大同時下載數",
+  "{threads}T/vid": "{threads} 執行緒/影片",
+  "6T/vid": "6 執行緒/影片",
+  "Auto-scaled fragment threads per video": "每個影片自動調整的分片執行緒數",
+  "ACTIVE DOWNLOADS": "進行中的下載",
+  "OPTION 1 · DETECTED STREAMS": "選項 1 · 檢測到的流",
+  "PAGE EXTRACTOR": "頁面提取",
+  "OPTION 2 · PAGE EXTRACTOR": "選項 2 · 頁面提取",
+  "Loading active tab...": "正在讀取當前標籤頁...",
+  "Download Page Video": "下載頁面影片",
+  "Download Video (Extractor)": "下載影片（提取器）",
+  "Download Disabled (Store Edition)": "下載已禁用（商店版）",
+  "Internal Browser Page": "瀏覽器內部頁面",
+  "Open an HTTP/HTTPS video page or course lecture to capture streams.": "請開啟 HTTP/HTTPS 影片頁面或課程講座頁面以捕獲流。",
+  "just now": "剛剛",
+  "{sec}s ago": "{sec} 秒前",
+  "{min}m ago": "{min} 分鐘前",
+  "{h}h ago": "{h} 小時前",
+  "⚠ {total} total connections ({maxConc} × {threads}) — higher risk of HTTP 429 rate limits": "⚠ 總連線數 {total}（{maxConc} × {threads}）——更容易觸發 HTTP 429 限流",
+  "Max concurrent downloads: {label}": "最大同時下載數：{label}",
+  "Download Threads: {actual}/video ({maxConc} × {actual} = {total} max connections)": "下載執行緒數：每個影片 {actual}（{maxConc} × {actual} = 最多 {total} 個連線）",
+  "Connected to Native Host ({runtime})": "已連線原生宿主（{runtime}）",
+  "Connected to MyDvid Companion App!": "已連線 MyDvid 配套程式！",
+  "Native host not registered": "原生宿主未註冊",
+  "Companion App offline — run setup.bat (ID: {extId})": "配套程式離線 —— 請執行 setup.bat（擴充功能 ID：{extId}）",
+  "Still not connected: {reason} (Ext ID: {extId})": "仍未連線：{reason}（擴充功能 ID：{extId}）",
+  "Companion App check failed": "配套程式檢測失敗",
+  "Connection check failed: {msg}": "連線檢查失敗：{msg}",
+  "Opened folder: {path}": "已開啟資料夾：{path}",
+  "Could not open folder: {msg}": "無法開啟資料夾：{msg}",
+  "Open folder failed: {msg}": "開啟資料夾失敗：{msg}",
+  "Host unavailable": "宿主不可用",
+  "Choosing...": "選擇中...",
+  "Download folder updated: {path}": "下載資料夾已更新：{path}",
+  "Folder selection cancelled.": "已取消資料夾選擇。",
+  "Folder picker error: {msg}": "資料夾選擇出錯：{msg}",
+  "Reset ✓": "已重置 ✓",
+  "Settings reset to defaults": "設定已恢復預設值",
+  "Local settings reset; host reset failed: {msg}": "本地設定已重置；宿主重置失敗：{msg}",
+  "Reset error: {msg}": "重置出錯：{msg}",
+  "Probing available video resolutions via yt-dlp...": "正在透過 yt-dlp 探測可用影片解析度...",
+  "Synced {count} resolutions: {list}": "已同步 {count} 個解析度：{list}",
+  "Synced {count} resolution: {list}": "已同步 {count} 個解析度：{list}",
+  "No distinct video height tiers reported by extractor; keeping standard presets.": "提取器未返回明確的解析度檔位，保留標準預設。",
+  "Resolution probe failed: {msg}": "解析度探測失敗：{msg}",
+  "Probe error: {msg}": "探測出錯：{msg}",
+  "Starting...": "正在開始...",
+  "Downloading": "下載中",
+  "Merging...": "正在合併...",
+  "Completed": "已完成",
+  "Failed": "失敗",
+  "Paused · Offline": "已暫停 · 離線",
+  "Cancelled": "已取消",
+  "AUTO": "自動",
+  "VARIANT_LOCKED": "鎖定變體",
+  "Video": "影片",
+  "Resume download": "繼續下載",
+  "Retry / Resume download": "重試 / 繼續下載",
+  "Cancel download": "取消下載",
+  "Resume failed: {msg}": "繼續下載失敗：{msg}",
+  "Could not resume job.": "無法繼續該任務。",
+  "Click to reveal file in Explorer": "點選在資源管理器中顯示檔案",
+  "Remove & delete partial files": "移除並刪除部分檔案",
+  "Dismiss": "關閉",
+  "ETA {eta}": "剩餘 {eta}",
+  "Waiting for internet — partial data saved": "等待網路連線 —— 已儲存部分資料",
+  "Remove from queue": "從佇列中移除",
+  "Queued Video": "排隊中的影片",
+  "Queued (#{pos})": "排隊中（第 {pos} 位）",
+  "Waiting for slot": "等待空閒槽位",
+  "Launching...": "正在啟動...",
+  "LOCKED VARIANT": "鎖定變體",
+  "Queued (#{pos}) — {qual}.": "已加入佇列（第 {pos} 位）—— {qual}。",
+  "Download started ({qual} • {threads}T{cookies}).": "下載已開始（{qual} • {threads}T{cookies}）。",
+  " + Cookies": " + Cookie",
+  "Launch failed: {msg} (Ext ID: {extId})": "啟動失敗：{msg}（擴充功能 ID：{extId}）",
+  "Unexpected error: {msg}": "發生意外錯誤：{msg}",
+  "Initialization error: {msg}": "初始化出錯：{msg}",
+  "MASTER": "主播放列表",
+  "Master Playlist — multi-quality stream (uses selected Quality dropdown)": "主播放列表 —— 多畫質流（使用所選畫質）",
+  "{protocol} AUDIO": "{protocol} 音訊",
+  "Audio-only rendition sub-playlist": "僅音訊子播放列表",
+  "{protocol} VARIANT": "{protocol} 變體",
+  "Single-resolution variant stream (locks to this stream's detected resolution)": "單一解析度變體流（鎖定為此流檢測到的解析度）",
+  "{protocol} STREAM": "{protocol} 流",
+  "Captured stream playlist": "捕獲的流播放列表",
+  "Up to {h}p": "最高 {h}p",
+  "{h}P": "{h}P",
+  "Available in manifest: {list}": "清單中可用解析度：{list}",
+  "Download": "下載",
+  "RECOMMENDED": "推薦",
+  "Detected visible post link: {path}": "檢測到可見的帖子連結：{path}",
+  "You are on a main feed URL. Open a specific post/reel/video permalink first so yt-dlp knows which video to grab.": "當前位於主資訊流頁面。請先開啟具體的帖子 / Reels / 影片連結，以便 yt-dlp 識別要下載的影片。",
+  "YouTube downloads are disabled in the Store Edition": "商店版已禁用 YouTube 下載",
+  "MyDvid Local Downloader": "MyDvid 本機下載器",
+  "LOCAL": "本地",
+  "Rate limited by server (HTTP 429/403): Too many simultaneous requests from your IP. Lower Max Concurrent downloads or Download Threads in Settings and wait 1–2 minutes before retrying.": "已被伺服器限流（HTTP 429/403）：來自當前 IP 的併發請求過多。請在設定中降低「最大同時下載數」或「下載執行緒數」，並等待 1–2 分鐘後重試。",
+  "Download failed or was interrupted.": "下載失敗或已中斷。",
+  "Download Failed": "下載失敗",
+  "Download Complete": "下載完成",
+  "Download Cancelled": "下載已取消",
+  "Download Paused (Offline)": "下載已暫停（離線）",
+  "Connection Restored": "網路已恢復",
+  "Resuming {count} paused downloads from saved progress.": "正在從已儲存的進度恢復 {count} 個暫停的下載。",
+  "Resuming {count} paused download from saved progress.": "正在從已儲存的進度恢復 {count} 個暫停的下載。",
+  "{title} — Waiting for internet; partial data saved.": "{title} —— 等待網路連線，已儲存部分資料。",
+  "Video download": "影片下載",
+  "Download was cancelled.": "下載已取消。",
+  "Cannot update while downloads are active, paused, or queued. Wait for them to finish or cancel them first.": "有下載正在進行、已暫停或排隊中，無法更新。請等待其完成或先取消後再試。",
+  "Empty response from Native Host.": "原生宿主返回空響應。",
+  "Native polling port closed.": "原生輪詢埠已關閉。",
+  "Native polling port disconnected.": "原生輪詢埠已斷開。",
+  "Native polling port timed out.": "原生輪詢埠超時。",
+  "Invalid job_id.": "無效的任務 ID。",
+  "Saved job specification not found; cannot resume.": "未找到已儲存的任務資訊，無法繼續。",
+  "Invalid saved job specification.": "已儲存的任務資訊無效。",
+  "yt-dlp executable not found.": "未找到 yt-dlp 可執行檔案。",
+  "Resolution probe timed out after 25s.": "解析度探測超時（25 秒）。",
+  "open_folder is supported on Windows only.": "僅 Windows 支援開啟資料夾。",
+  "Cannot update tools while a download is in progress.": "有下載正在進行，無法更新工具。",
+  "Cannot update extension while a download is in progress.": "有下載正在進行，無法更新擴充功能。",
+  "Invalid update archive structure": "更新壓縮包結構無效",
+  "Invalid update archive URL path.": "更新壓縮包地址路徑無效。",
+  "Download process terminated unexpectedly.": "下載程序意外終止。",
+  "Cancelled by user": "使用者已取消",
+  "Failed to launch silent runner.py background process.": "啟動後臺 runner.py 程序失敗。",
+  "Missing directory path.": "缺少目錄路徑。",
+  "Directory path is empty after sanitization.": "目錄路徑清理後為空。",
+  "Directory path exceeds maximum length.": "目錄路徑超過最大長度。",
+  "Missing target URL.": "缺少目標 URL。",
+  "URL exceeds maximum allowed length (8192 chars).": "URL 超過最大允許長度（8192 字元）。",
+  "Expand link": "展開連結",
+  "Collapse link": "摺疊連結",
+  "Copy link": "複製連結",
+  "Copied!": "已複製！",
+  "Copy failed": "複製失敗",
+  "Stream URL": "流連結",
+  "Language": "語言",
+  "Auto (System)": "跟隨系統",
+});
+
+const ZH_TW_HTML = Object.freeze({
+  onboardingStep1: "下載並解壓 <strong>MyDvid 配套程式包</strong>。",
+  onboardingStep2: "雙擊 <code>setup.bat</code> 安裝依賴（<code>yt-dlp</code>、<code>FFmpeg</code>、<code>Python</code>）並註冊宿主程式。",
+  onboardingStep3: "點選下方<strong>「重試連線」</strong>。",
+});
+
+const ZH_TW_ERROR_PREFIXES = Object.freeze([
+  [/^Update failed:\s*/i, "更新失敗："],
+  [/^Selected path is not an existing directory:\s*/i, "所選路徑不是有效目錄："],
+  [/^Download directory does not exist:\s*/i, "下載目錄不存在："],
+  [/^Missing required binaries in PATH:\s*/i, "PATH 中缺少必需的元件："],
+  [/^Update URL must belong to\s*/i, "更新地址必須屬於 "],
+  [/^Failed to update cancelled job status:\s*/i, "更新已取消任務狀態失敗："],
+  [/^Failed to read saved job specification:\s*/i, "讀取已儲存任務資訊失敗："],
+  [/^Unknown action:\s*/i, "未知操作："],
+  [/^Unsupported or malformed URL scheme:\s*/i, "不支援或格式錯誤的 URL 協議："],
+  [/^Out-of-range threads value\s*/i, "執行緒數超出範圍："],
+  [/^Invalid threads value\s*/i, "無效的執行緒數："],
+  [/^GitHub API HTTP\s*/i, "GitHub API HTTP "],
+  [/^Unknown error:\s*/i, "未知錯誤："],
+]);
 
 /**
  * Language preference stored in chrome.storage.local.
- *   "auto" — follow browser/system UI language (detected automatically)
- *   "zh"   — force Simplified Chinese
- *   "en"   — force English
+ *   "auto"   — follow browser/system UI language (detected automatically)
+ *   "zh"     — force Simplified Chinese
+ *   "zh-TW"  — force Traditional Chinese
+ *   "en"     — force English
  */
 export const LANGUAGE_PREF_KEY = "mydvidLanguagePref";
 let languageOverride = "auto";
 
 function normalizeLanguagePref(value) {
-  return value === "zh" || value === "en" ? value : "auto";
+  return value === "zh" || value === "zh-TW" || value === "en" ? value : "auto";
 }
 
 export function getLanguagePreference() {
@@ -341,8 +606,22 @@ export function getLanguagePreference() {
 
 export function setLanguagePreference(value) {
   languageOverride = normalizeLanguagePref(value);
-  cachedIsChinese = null;
   return languageOverride;
+}
+
+/**
+ * Resolves the active Chinese variant ("zh-CN" or "zh-TW") for auto mode,
+ * or null when the effective UI language is English.
+ */
+export function getActiveChineseLocale() {
+  if (languageOverride === "zh") return "zh-CN";
+  if (languageOverride === "zh-TW") return "zh-TW";
+  if (languageOverride === "en") return null;
+  const ui = detectUILanguage();
+  if (!/^zh(?:[-_]|$)/i.test(ui)) return null;
+  // Traditional Chinese script hint (region or Hant script subtag)
+  if (/(?:[-_](?:tw|hk|mo|hant)\b|hant)/i.test(ui)) return "zh-TW";
+  return "zh-CN";
 }
 
 export async function loadLanguagePreference() {
@@ -392,11 +671,7 @@ export function detectUILanguage() {
 }
 
 export function isChineseLocale() {
-  if (languageOverride === "zh") return true;
-  if (languageOverride === "en") return false;
-  if (cachedIsChinese !== null) return cachedIsChinese;
-  cachedIsChinese = /^zh(?:[-_]|$)/i.test(detectUILanguage());
-  return cachedIsChinese;
+  return getActiveChineseLocale() !== null;
 }
 
 function interpolate(str, vars) {
@@ -408,8 +683,8 @@ function interpolate(str, vars) {
   });
 }
 
-function translateErrorPrefix(en) {
-  for (const [pattern, zh] of ZH_ERROR_PREFIXES) {
+function translateErrorPrefix(en, prefixes) {
+  for (const [pattern, zh] of prefixes) {
     if (pattern.test(en)) {
       return en.replace(pattern, zh);
     }
@@ -418,17 +693,20 @@ function translateErrorPrefix(en) {
 }
 
 /**
- * Translates an English UI message into Simplified Chinese when the locale is
- * Chinese. Supports {name} placeholders via the optional `vars` argument.
+ * Translates an English UI message into Simplified or Traditional Chinese when
+ * the active locale is Chinese. Supports {name} placeholders via `vars`.
  * Untranslated strings pass through unchanged (safe fallback).
  */
 export function t(template, vars) {
   const en = template === null || template === undefined ? "" : String(template);
-  if (!isChineseLocale()) return interpolate(en, vars);
+  const locale = getActiveChineseLocale();
+  if (!locale) return interpolate(en, vars);
 
-  let zh = ZH_DICT[en];
+  const dict = locale === "zh-TW" ? ZH_TW_DICT : ZH_DICT;
+  const prefixes = locale === "zh-TW" ? ZH_TW_ERROR_PREFIXES : ZH_ERROR_PREFIXES;
+  let zh = dict[en];
   if (zh === undefined) {
-    zh = translateErrorPrefix(en);
+    zh = translateErrorPrefix(en, prefixes);
   }
   return interpolate(zh === null || zh === undefined ? en : zh, vars);
 }
@@ -436,13 +714,13 @@ export function t(template, vars) {
 /**
  * Translates a single DOM text/attribute value, preserving surrounding whitespace.
  */
-function translateText(raw) {
+function translateText(raw, dict) {
   if (!raw || typeof raw !== "string") return raw;
   const leading = raw.match(/^\s*/)[0];
   const trailing = raw.match(/\s*$/)[0];
   const core = raw.slice(leading.length, raw.length - trailing.length);
   if (!core) return raw;
-  const mapped = ZH_DICT[core];
+  const mapped = dict[core];
   if (mapped === undefined) return raw;
   return leading + mapped + trailing;
 }
@@ -454,16 +732,19 @@ const TRANSLATABLE_ATTRS = ["title", "aria-label", "data-tooltip", "placeholder"
  * tooltip attributes once at popup startup. Dynamic content is translated via t().
  */
 export function applyI18n(root = document) {
-  if (!isChineseLocale()) return;
+  const locale = getActiveChineseLocale();
+  if (!locale) return;
+  const dict = locale === "zh-TW" ? ZH_TW_DICT : ZH_DICT;
+  const htmlDict = locale === "zh-TW" ? ZH_TW_HTML : ZH_HTML;
   if (root && root.documentElement) {
-    root.documentElement.lang = "zh-CN";
+    root.documentElement.lang = locale;
   }
   if (typeof document === "undefined" || typeof document.createTreeWalker !== "function") return;
 
   const richNodes = root.querySelectorAll ? root.querySelectorAll("[data-i18n-html]") : [];
   for (const el of richNodes) {
     const key = el.getAttribute("data-i18n-html");
-    if (key && ZH_HTML[key]) el.innerHTML = ZH_HTML[key];
+    if (key && htmlDict[key]) el.innerHTML = htmlDict[key];
   }
 
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
@@ -480,7 +761,7 @@ export function applyI18n(root = document) {
   while (walker.nextNode()) textNodes.push(walker.currentNode);
   for (const node of textNodes) {
     const raw = node.nodeValue;
-    const mapped = translateText(raw);
+    const mapped = translateText(raw, dict);
     if (mapped !== raw) node.nodeValue = mapped;
   }
 
@@ -489,7 +770,7 @@ export function applyI18n(root = document) {
     for (const attr of TRANSLATABLE_ATTRS) {
       if (!el.hasAttribute(attr)) continue;
       const raw = el.getAttribute(attr);
-      const mapped = translateText(raw);
+      const mapped = translateText(raw, dict);
       if (mapped !== raw) el.setAttribute(attr, mapped);
     }
   }
