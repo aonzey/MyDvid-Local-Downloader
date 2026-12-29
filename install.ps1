@@ -40,6 +40,11 @@ function L([string]$zh, [string]$en) {
     return $en
 }
 
+# Localized console window title (setup.bat stays pure ASCII).
+try {
+    $Host.UI.RawUI.WindowTitle = L "MyDvid 配套程序 - 一键安装" "MyDvid Companion App - One-Click Setup"
+} catch {}
+
 $HostName = "com.mydvid.host"
 $FixedExtensionId = "ngdlfplnglbaaeapjkoapondmjojamie"
 $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -896,6 +901,7 @@ try {
 }
 catch {
     Write-Host ""
+    Write-Host (L "[错误] MyDvid 配套程序安装失败（退出代码 1）。" "[ERROR] MyDvid Companion setup failed (exit code 1).") -ForegroundColor Red
     Write-Host (L "安装失败：$_" "Setup failed: $_") -ForegroundColor Red
     exit 1
 }

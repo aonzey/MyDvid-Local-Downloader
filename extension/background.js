@@ -1,7 +1,9 @@
 import { IS_CWS_BUILD, CWS_YOUTUBE_POLICY_NOTICE, isYouTubeDomainUrl } from "./config.js";
 import { t, loadLanguagePreference, setLanguagePreference, LANGUAGE_PREF_KEY } from "./i18n.js";
 
-void loadLanguagePreference();
+// Keep the language-load promise so MV3 Service Worker wake-ups can await the
+// persisted preference before building localized notifications/responses.
+const langReady = loadLanguagePreference();
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[LANGUAGE_PREF_KEY]) {
     setLanguagePreference(changes[LANGUAGE_PREF_KEY].newValue);
@@ -40,9 +42,11 @@ const CONNECTIVITY_PROBE_URL = "https://www.gstatic.com/generate_204";
 const CONNECTIVITY_PROBE_COOLDOWN_MS = 4000;
 const OFFLINE_POLL_INTERVAL_MS = 3000;
 const RATE_LIMIT_ERROR_RE = /(?:HTTP\s+Error\s+429|Too\s+Many\s+Requests|Error\s+1015|HTTP\s+Error\s+403)/i;
-const RATE_LIMIT_FRIENDLY_MESSAGE = t(
-  "Rate limited by server (HTTP 429/403): Too many simultaneous requests from your IP. Lower Max Concurrent downloads or Download Threads in Settings and wait 1\u20132 minutes before retrying."
-);
+function getRateLimitFriendlyMessage() {
+  return t(
+    "Rate limited by server (HTTP 429/403): Too many simultaneous requests from your IP. Lower Max Concurrent downloads or Download Threads in Settings and wait 1\u20132 minutes before retrying."
+  );
+}
 const JOB_POLL_INTERVAL_MS = 800;
 const JOB_POLL_ALARM_NAME = "mydvid_job_poll";
 const ACTIVE_JOB_STATUSES = new Set(["starting", "downloading", "merging"]);
@@ -59,6 +63,7 @@ function hasPausedOfflineInList(jobs) {
 }
 
 async function probeInternetConnectivity() {
+  await langReady;
   if (isNavigatorOffline()) return false;
   try {
     const controller = new AbortController();
@@ -101,7 +106,7 @@ function sleepMs(ms) {
 function formatJobErrorReason(rawError) {
   const text = String(rawError || "").trim();
   if (text && RATE_LIMIT_ERROR_RE.test(text)) {
-    return RATE_LIMIT_FRIENDLY_MESSAGE;
+    return getRateLimitFriendlyMessage();
   }
   return t(text) || t("Download failed or was interrupted.");
 }
@@ -169,6 +174,7 @@ function withQueueLock(taskFn) {
 }
 
 async function readQueueSettings() {
+  await langReady;
   try {
     const stored = await chrome.storage.local.get(SETTINGS_STORAGE_KEY);
     const saved = stored && stored[SETTINGS_STORAGE_KEY];
@@ -186,6 +192,7 @@ async function readQueueSettings() {
 }
 
 async function writeQueueSettings({ queueEnabled, queueMaxConcurrent, threads, preQueueThreads }) {
+  await langReady;
   const stored = await chrome.storage.local.get(SETTINGS_STORAGE_KEY);
   const current =
     stored && stored[SETTINGS_STORAGE_KEY] && typeof stored[SETTINGS_STORAGE_KEY] === "object"
@@ -221,6 +228,7 @@ async function writeQueueSettings({ queueEnabled, queueMaxConcurrent, threads, p
 }
 
 async function readQueuedJobs() {
+  await langReady;
   return withSessionLock(async () => {
     const stored = await chrome.storage.session.get(QUEUED_JOBS_STORAGE_KEY);
     const list = stored && stored[QUEUED_JOBS_STORAGE_KEY];
@@ -229,6 +237,7 @@ async function readQueuedJobs() {
 }
 
 async function writeQueuedJobs(list) {
+  await langReady;
   const safeList = Array.isArray(list) ? list : [];
   await withSessionLock(async () => {
     await chrome.storage.session.set({ [QUEUED_JOBS_STORAGE_KEY]: safeList });
@@ -441,6 +450,7 @@ function extractVariantResolutionHint(text, urlResolutionHint) {
  * when #EXTINF is present.
  */
 async function probeAndClassifyManifest(rawUrl, protocol, { referer, urlResolutionHint } = {}) {
+  await langReady;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), MANIFEST_FETCH_TIMEOUT_MS);
   try {
@@ -650,6 +660,7 @@ let lastAppliedBadgeText = "";
 let lastAppliedBadgeColor = "";
 
 async function refreshBadge(tabId, tabData, tabUrl) {
+  await langReady;
   try {
     if (activeDownloadBadgeText) {
       const badgeColor = activeDownloadBadgeText === "OFF" ? "#f59e0b" : "#10b981";
@@ -678,6 +689,7 @@ async function refreshBadge(tabId, tabData, tabUrl) {
 }
 
 async function applyDownloadProgressBadge(jobs) {
+  await langReady;
   const list = Array.isArray(jobs) ? jobs : [];
   const activeJobs = list.filter((j) =>
     ACTIVE_JOB_STATUSES.has(String((j && j.status) || "").toLowerCase())
@@ -798,6 +810,7 @@ chrome.webRequest.onBeforeSendHeaders.addListener(
     // Store and badge immediately so protected/cookie-gated streams are never dropped
     // if background cookie-less probing fails, then enrich role/heights asynchronously.
     (async () => {
+      await langReady;
       try {
         await withSessionLock(async () => {
           const key = tabStorageKey(details.tabId);
@@ -939,6 +952,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 // Cookie Collection (CHIPS PartitionKey + StoreId + Request Header Merge)
 // ---------------------------------------------------------------------------
 async function queryCookiesSafe(details) {
+  await langReady;
   try {
     return await chrome.cookies.getAll(details);
   } catch {
@@ -947,6 +961,7 @@ async function queryCookiesSafe(details) {
 }
 
 async function collectSessionCookies({ pageUrl, targetUrl, referer, storeId, capturedCookieHeader }) {
+  await langReady;
   const candidateDomains = new Set();
   for (const raw of [pageUrl, targetUrl, referer]) {
     if (!raw) continue;
@@ -1135,6 +1150,7 @@ function ensurePollNativePort() {
 }
 
 async function sendPollNativeRequest(payload) {
+  await langReady;
   const portRes = await new Promise((resolve) => {
     try {
       const port = ensurePollNativePort();
@@ -1175,6 +1191,7 @@ let jobPollInFlight = false;
 let consecutivePollErrors = 0;
 
 async function recordNotificationFolder(notifId, { downloadDir = "", finalPath = "" } = {}) {
+  await langReady;
   const entry = {
     downloadDir: String(downloadDir || "").trim(),
     finalPath: String(finalPath || "").trim()
@@ -1201,6 +1218,7 @@ async function recordNotificationFolder(notifId, { downloadDir = "", finalPath =
 }
 
 async function consumeNotificationFolder(notifId) {
+  await langReady;
   let foundEntry = null;
   if (notifFolderCache.has(notifId)) {
     foundEntry = notifFolderCache.get(notifId);
@@ -1321,6 +1339,7 @@ function countActiveJobsFromList(jobs) {
 }
 
 async function getLiveActiveJobCount(polledJobs = null) {
+  await langReady;
   let jobsList = Array.isArray(polledJobs) ? polledJobs : null;
   if (!jobsList) {
     try {
@@ -1365,6 +1384,7 @@ async function getLiveActiveJobCount(polledJobs = null) {
 }
 
 async function dispatchQueuedJobsLocked({ polledJobs = null, flushAll = false } = {}) {
+  await langReady;
   const { queueEnabled, queueMaxConcurrent, threads } = await readQueueSettings();
   const queue = await readQueuedJobs();
   if (queue.length === 0) {
@@ -1502,6 +1522,7 @@ let autoResumeInFlight = false;
 let lastConnectivityProbeAt = 0;
 
 async function handleConnectivityRestored({ forceProbe = false } = {}) {
+  await langReady;
   if (autoResumeInFlight || isNavigatorOffline()) {
     return { online: false, resumedCount: 0 };
   }
@@ -1576,6 +1597,7 @@ async function handleConnectivityRestored({ forceProbe = false } = {}) {
 }
 
 async function processPolledJobs(jobs) {
+  await langReady;
   const rawList = Array.isArray(jobs) ? jobs : [];
   const list = rawList.map((job) => {
     if (!job || typeof job !== "object") return job;
@@ -1702,6 +1724,7 @@ async function processPolledJobs(jobs) {
 }
 
 async function trackActiveDownloadJob({ jobId, title, downloadDir }) {
+  await langReady;
   if (!jobId) return;
   await withSessionLock(async () => {
     const stored = await chrome.storage.session.get(ACTIVE_JOBS_STORAGE_KEY);
@@ -1722,6 +1745,7 @@ async function trackActiveDownloadJob({ jobId, title, downloadDir }) {
 }
 
 async function pollActiveDownloadJobs() {
+  await langReady;
   if (jobPollInFlight) return;
   jobPollInFlight = true;
 
@@ -1775,6 +1799,7 @@ if (chrome.notifications && chrome.notifications.onClicked) {
       return;
     }
     (async () => {
+      await langReady;
       try {
         const info = await consumeNotificationFolder(notificationId);
         const payload = { action: "open_folder" };
@@ -1818,6 +1843,7 @@ if (chrome.alarms && chrome.alarms.onAlarm) {
 
 // Resume polling automatically if the MV3 Service Worker wakes up while jobs are active, paused_offline, or queued
 async function resumeJobPollingIfNeeded() {
+  await langReady;
   try {
     const stored = await chrome.storage.session.get([
       ACTIVE_JOBS_STORAGE_KEY,
@@ -1859,6 +1885,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "GET_TAB_STATE") {
     const { tabId, pageUrl } = message;
     (async () => {
+      await langReady;
       try {
         let tabData = await withSessionLock(async () => {
           const key = tabStorageKey(tabId);
@@ -1877,7 +1904,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             extractorPriority: true,
             defaultSendCookies: false,
             storeBlocked: true,
-            storePolicyNotice: CWS_YOUTUBE_POLICY_NOTICE,
+            storePolicyNotice: t(CWS_YOUTUBE_POLICY_NOTICE),
             extensionId: chrome.runtime.id
           });
           return;
@@ -1935,6 +1962,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "PROBE_QUALITIES") {
     (async () => {
+      await langReady;
       try {
         const {
           tabId,
@@ -1954,7 +1982,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         ) {
           safeSendResponse(sendResponse, {
             ok: false,
-            error: CWS_YOUTUBE_POLICY_NOTICE,
+            error: t(CWS_YOUTUBE_POLICY_NOTICE),
             extensionId: chrome.runtime.id
           });
           return;
@@ -2012,6 +2040,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "TRIGGER_DOWNLOAD" || message.type === "START_DOWNLOAD") {
     (async () => {
+      await langReady;
       try {
         const {
           mode,
@@ -2038,7 +2067,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         ) {
           safeSendResponse(sendResponse, {
             ok: false,
-            error: CWS_YOUTUBE_POLICY_NOTICE,
+            error: t(CWS_YOUTUBE_POLICY_NOTICE),
             extensionId: chrome.runtime.id
           });
           return;
@@ -2217,6 +2246,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "OPEN_FOLDER") {
     (async () => {
+      await langReady;
       try {
         const payload = { action: "open_folder" };
         if (typeof message.downloadDir === "string" && message.downloadDir.trim()) {
@@ -2241,6 +2271,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "PICK_FOLDER") {
     (async () => {
+      await langReady;
       try {
         const result = await sendToNativeHost({ action: "pick_folder" });
         safeSendResponse(sendResponse, { ...result, extensionId: chrome.runtime.id });
@@ -2257,6 +2288,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "UPDATE_SETTINGS") {
     (async () => {
+      await langReady;
       try {
         if (message.resetAll === true) {
           const result = await sendToNativeHost({ action: "reset_config" });
@@ -2294,6 +2326,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "GET_TOOLS_STATUS" || message.type === "get_tools_status") {
     (async () => {
+      await langReady;
       try {
         const result = await sendToNativeHost({ action: "get_tools_status" });
         safeSendResponse(sendResponse, { ...result, extensionId: chrome.runtime.id });
@@ -2310,6 +2343,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "UPDATE_TOOLS" || message.type === "update_tools") {
     (async () => {
+      await langReady;
       try {
         const result = await sendToNativeHost({ action: "update_tools" });
         safeSendResponse(sendResponse, { ...result, extensionId: chrome.runtime.id });
@@ -2326,6 +2360,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "GET_JOBS") {
     (async () => {
+      await langReady;
       try {
         const res = await sendToNativeHost({ action: "get_jobs" });
         let queuedJobs = [];
@@ -2363,6 +2398,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "GET_QUEUE_STATE") {
     (async () => {
+      await langReady;
       try {
         const { queueEnabled, queueMaxConcurrent, threads } = await readQueueSettings();
         const queue = await readQueuedJobs();
@@ -2391,6 +2427,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "CANCEL_QUEUED_JOB") {
     (async () => {
+      await langReady;
       const queueId = String(message.queueId || message.queue_id || "").trim();
       try {
         const outcome = await withQueueLock(async () => {
@@ -2419,6 +2456,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "UPDATE_QUEUE_SETTINGS") {
     (async () => {
+      await langReady;
       try {
         const outcome = await withQueueLock(async () => {
           const prev = await readQueueSettings();
@@ -2477,6 +2515,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "CANCEL_JOB") {
     (async () => {
+      await langReady;
       const jobId = String(message.jobId || message.job_id || "").trim();
       const fallbackTitle = String(message.title || "").trim();
       if (jobId) {
@@ -2512,6 +2551,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "RESUME_JOB") {
     (async () => {
+      await langReady;
       const jobId = String(message.jobId || message.job_id || "").trim();
       try {
         const { threads } = await readQueueSettings();
@@ -2543,6 +2583,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "DISMISS_JOB") {
     (async () => {
+      await langReady;
       const jobId = String(message.jobId || message.job_id || "").trim();
       try {
         if (jobId) {
@@ -2574,6 +2615,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "SELF_UPDATE") {
     (async () => {
+      await langReady;
       try {
         const queuedJobs = await readQueuedJobs();
         const jobsRes = await sendToNativeHost({ action: "get_jobs" });
@@ -2604,6 +2646,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "PING_HOST") {
     (async () => {
+      await langReady;
       try {
         const result = await sendToNativeHost({ action: "ping" });
         safeSendResponse(sendResponse, { ...result, extensionId: chrome.runtime.id });

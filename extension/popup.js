@@ -1397,7 +1397,7 @@ async function checkExtensionUpdate() {
       const rawRes = await fetch(`${GITHUB_RAW_MANIFEST_URL}?t=${Date.now()}`, { cache: "no-store" });
       if (!rawRes.ok) {
         const fallbackMsg = t("fallback HTTP {status}", { status: rawRes.status });
-        throw new Error(apiFailure ? `${apiFailure}; ${fallbackMsg}` : `Fallback HTTP ${rawRes.status}`);
+        throw new Error(apiFailure ? `${apiFailure}; ${fallbackMsg}` : t("Fallback HTTP {status}", { status: rawRes.status }));
       }
       const manifestData = await rawRes.json();
       const fallbackVer = String((manifestData && manifestData.version) || "").replace(/^v/i, "").trim();
@@ -1599,7 +1599,7 @@ async function probeSiteQualities({ auto = false, forceRefresh = true } = {}) {
     (isYouTubeDomainUrl(activeTab.url || "") || isYouTubeDomainUrl(resolvedPageUrl || ""))
   ) {
     if (!auto) {
-      showStatus(CWS_YOUTUBE_POLICY_NOTICE, "error");
+      showStatus(t(CWS_YOUTUBE_POLICY_NOTICE), "error");
     }
     return;
   }
@@ -2287,7 +2287,7 @@ async function triggerDownload({
   if (!activeTab || !targetUrl) return;
 
   if (IS_CWS_BUILD && (isYouTubeDomainUrl(activeTab.url || "") || isYouTubeDomainUrl(targetUrl, { includeCdn: true }))) {
-    showStatus(CWS_YOUTUBE_POLICY_NOTICE, "error");
+    showStatus(t(CWS_YOUTUBE_POLICY_NOTICE), "error");
     return;
   }
 
@@ -2664,7 +2664,7 @@ async function loadActiveTabState({ preserveSelections = false } = {}) {
     els.downloadPageBtn.className = "extractor-btn";
     els.downloadPageBtnText.textContent = t("Download Disabled (Store Edition)");
     els.downloadPageBtn.disabled = true;
-    els.downloadPageBtn.title = CWS_YOUTUBE_POLICY_NOTICE;
+    els.downloadPageBtn.title = t(CWS_YOUTUBE_POLICY_NOTICE);
     closeQualityMenu();
     els.qualitySelectBtn.disabled = true;
     els.probeQualitiesBtn.disabled = true;
